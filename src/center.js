@@ -19,18 +19,29 @@ import * as comparison from './reports/comparison.js';
 import * as quality from './reports/quality.js';
 import * as query from './reports/query.js';
 import * as integrity from './persistence/integrity.js';
+import * as projectRegistry from './registry/projects.js';
+import * as settlement from './reports/projectSettlement.js';
+import * as projectPublication from './reports/projectPublication.js';
+import * as projectBundle from './reports/projectBundle.js';
 
 const MUTATE = {
   'add-plot': plots.create, 'close-plot': plots.close, 'add-source': sources.add,
   'rotate-source': sources.rotate, 'retire-source': sources.retire,
   'open-assignment': schedule.open, 'cancel-assignment': schedule.cancel, 'review-anomaly': anomalies.conclude,
   'publish-report': publication.create, 'withdraw-report': publication.withdraw,
+  'open-project': projectRegistry.create, 'cancel-project': projectRegistry.cancel,
+  'attach-window': projectRegistry.attach, 'decide-event': projectRegistry.decide,
+  'publish-project-report': projectPublication.create, 'withdraw-project-report': projectPublication.withdraw,
 };
 const LOOKUP = {
   plots: plots.list, sources: sources.list, assignments: schedule.list, lane: queue.status,
   packets: queue.history, anomalies: anomalies.list, observations: query.series,
   quality:quality.dashboard,'quality-overview':quality.overview,preview: coverage.preview, reports: publication.list, report: publication.view,
   receipts:receipts.list,'source-timeline':sourceReview.timeline,'evidence-index':diagnosis.evidenceIndex,'compare-reports':comparison.compare,'report-source':comparison.sourceProof,
+  projects: projectRegistry.list, project: projectRegistry.view,
+  'project-events': settlement.status, 'project-preview': settlement.preview,
+  'project-reports': projectPublication.list, 'project-report': projectPublication.view,
+  'compare-project-reports': projectPublication.compare, 'project-report-source': projectPublication.sourceProof,
 };
 
 export class Center {
@@ -99,6 +110,10 @@ export class Center {
       if (action === 'verify-statement') return this.journal.check(db, raw);
       if (action === 'report-proof') return publication.issue(db, raw, this.journal);
       if (action === 'verify-report') return publication.verify(db, raw, this.journal);
+      if (action === 'project-report-proof') return projectPublication.issue(db, raw, this.journal);
+      if (action === 'verify-project-report') return projectPublication.verify(db, raw, this.journal);
+      if (action === 'historical-project-report') return projectPublication.review(db, raw, this.journal);
+      if (action === 'project-report-bundle') return projectBundle.prepare(db, raw, this.journal);
       if (action === 'inspect') {
         record(raw);
         return integrity.inspect(db, this.journal);

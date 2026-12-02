@@ -168,6 +168,68 @@ function reports(db, events) {
   return result;
 }
 
+function projectEvidence(db, events) {
+  const findings = [];
+  for (const project of db.prepare('SELECT * FROM projects').all()) {
+    const history = events.get(project.code) ?? [];
+    const opened = one(history, 'project-opened');
+    const canceled = one(history, 'project-canceled');
+    if (!opened || opened.at !== project.created ||
+        opened.details.plot !== project.plot || opened.details.starts !== project.starts ||
+        opened.details.ends !== project.ends ||
+        opened.details.singleLane !== (project.single_lane === 1) ||
+        (canceled?.at ?? null) !== project.canceled) {
+      findings.push(issue('project', project.code, 'registration'));
+    }
+    const windows = db.prepare('SELECT * FROM project_windows WHERE project=? ORDER BY assignment').all(project.code);
+    const attachments = history.filter(entry => entry.kind === 'project-window-attached');
+    if (windows.length !== attachments.length) findings.push(issue('project', project.code, 'window-count'));
+    for (const window of windows) {
+      const match = attachments.find(entry => entry.details.assignment === window.assignment);
+      if (!match || match.details.role !== window.role || match.at !== window.attached) {
+        findings.push(issue('project', project.code, 'window-binding'));
+      }
+    }
+  }
+  for (const row of db.prepare('SELECT * FROM event_decisions').all()) {
+    const history = events.get(row.project) ?? [];
+    // 重新裁定会在账本追加多条事件，表中只保留最新结论，取最后一条比对
+    const matches = history.filter(entry => entry.kind === 'event-decided' && entry.details.stamp === row.stamp);
+    const match = matches.at(-1);
+    if (!match || match.at !== row.decided || match.details.kind !== row.kind ||
+        match.details.note !== row.note || (match.details.assignment ?? null) !== row.assignment) {
+      findings.push(issue('event-decision', row.project + '/' + row.stamp, 'evidence'));
+    }
+  }
+  for (const row of db.prepare('SELECT * FROM project_reports').all()) {
+    const history = events.get(String(row.number)) ?? [];
+    const published = one(history, 'project-report-published');
+    const withdrawn = one(history, 'project-report-withdrawn');
+    const summary = JSON.parse(row.summary);
+    if (!published || published.at !== row.created || published.details.checksum !== row.checksum ||
+        digest(summary) !== row.checksum || published.details.revision !== row.revision ||
+        published.details.prior !== row.prior) {
+      findings.push(issue('project-report', String(row.number), 'statement'));
+      continue;
+    }
+    const successor = db.prepare('SELECT number FROM project_reports WHERE prior=?').get(row.number);
+    if (withdrawn && row.status !== 'withdrawn' ||
+        !withdrawn && row.status !== (successor ? 'superseded' : 'published')) {
+      findings.push(issue('project-report', String(row.number), 'status'));
+    }
+    for (const event of summary.events) {
+      for (const frame of event.evidence) {
+        const source = db.prepare('SELECT checksum,state FROM packets WHERE assignment=? AND seq=?')
+          .get(frame.assignment, frame.seq);
+        if (!source || source.checksum !== frame.checksum || source.state !== 'accepted') {
+          findings.push(issue('project-report', String(row.number), 'source'));
+        }
+      }
+    }
+  }
+  return findings;
+}
+
 export function inspect(db, journal) {
   const sqlite = db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok';
   const references = db.prepare('PRAGMA foreign_key_check').all().length === 0;
@@ -181,12 +243,13 @@ export function inspect(db, journal) {
       for (const row of db.prepare('SELECT * FROM lanes').all()) {
         findings.push(...stream(db, row, events.get(row.assignment) ?? []));
       }
-      findings.push(...anomalyEvidence(db, events), ...reports(db, events), ...reconstruction.compare(db,events), ...receipts.audit(db,events,journal));
+      findings.push(...anomalyEvidence(db, events), ...reports(db, events), ...reconstruction.compare(db,events), ...receipts.audit(db,events,journal), ...projectEvidence(db, events));
     } catch {
       findings.push(issue('storage', 'internal', 'malformed'));
     }
   }
-  const counts = Object.fromEntries(['plots','sources','assignments','packets','observations','anomalies','reports','receipts']
+  const counts = Object.fromEntries(['plots','sources','assignments','packets','observations','anomalies','reports','receipts',
+    'projects','project_windows','event_decisions','project_reports']
     .map(table => [table, db.prepare('SELECT count(*) AS value FROM '+table).get().value]));
   return { ok: sqlite && references && chain.ok && !findings.length, sqlite, references, chain, findings: findings.slice(0,100), counts };
 }

@@ -41,7 +41,13 @@ async function run(args) {
     return { output: save(rest[0],randomBytes(32).toString('hex')) };
   }
   if (mode==='verify-bundle' && rest.length===2) {
-    return verifyBundle(readPrivate(rest[0],88).toString('ascii'),load(rest[1],16*1024*1024));
+    const bundle=load(rest[1],16*1024*1024);
+    const kind=bundle?.value?.kind;
+    if (kind==='project-report-bundle') {
+      const { verifyBundle } = await import('./reports/projectBundle.js');
+      return verifyBundle(readPrivate(rest[0],88).toString('ascii'),bundle);
+    }
+    return verifyBundle(readPrivate(rest[0],88).toString('ascii'),bundle);
   }
   if (mode === 'outbox' && rest.length >= 3) {
     const [folder, config, action, ...options] = rest;

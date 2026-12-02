@@ -53,6 +53,28 @@ CREATE TABLE reports (
   ends INTEGER NOT NULL, revision INTEGER NOT NULL, summary TEXT NOT NULL, checksum TEXT NOT NULL,
   created INTEGER NOT NULL, status TEXT NOT NULL, prior INTEGER REFERENCES reports(number)
 );
+CREATE TABLE projects (
+  code TEXT PRIMARY KEY, plot TEXT NOT NULL REFERENCES plots(code),
+  starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+  single_lane INTEGER NOT NULL, created INTEGER NOT NULL, canceled INTEGER
+);
+CREATE TABLE project_windows (
+  project TEXT NOT NULL REFERENCES projects(code),
+  assignment TEXT NOT NULL UNIQUE REFERENCES assignments(code),
+  role TEXT NOT NULL, attached INTEGER NOT NULL,
+  PRIMARY KEY(project,assignment)
+);
+CREATE TABLE event_decisions (
+  project TEXT NOT NULL REFERENCES projects(code), stamp INTEGER NOT NULL,
+  kind TEXT NOT NULL, assignment TEXT REFERENCES assignments(code),
+  note TEXT NOT NULL, decided INTEGER NOT NULL,
+  PRIMARY KEY(project,stamp)
+);
+CREATE TABLE project_reports (
+  number INTEGER PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(code),
+  revision INTEGER NOT NULL, summary TEXT NOT NULL, checksum TEXT NOT NULL,
+  created INTEGER NOT NULL, status TEXT NOT NULL, prior INTEGER REFERENCES project_reports(number)
+);
 CREATE TABLE journal (
   number INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
   details TEXT NOT NULL, previous TEXT NOT NULL, signature TEXT NOT NULL
@@ -64,4 +86,7 @@ CREATE INDEX source_epoch ON assignments(source,epoch,starts);
 CREATE INDEX observation_time ON observations(assignment,stamp);
 CREATE INDEX report_plot ON reports(plot,starts,ends,revision);
 CREATE INDEX anomaly_state ON anomalies(state,number);
+CREATE INDEX project_window ON project_windows(project,assignment);
+CREATE INDEX event_decision_time ON event_decisions(project,stamp);
+CREATE INDEX project_report ON project_reports(project,revision);
 `;
